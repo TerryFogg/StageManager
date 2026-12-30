@@ -11,128 +11,242 @@ namespace StageManager
 {
     public partial class ScriptViewer : UserControl
     {
-        DataTable table = new DataTable();
+        private readonly Dictionary<string, Font> fontCache =
+            new Dictionary<string, Font>();
+
+        private readonly Font lineNumberFont =
+            new Font("Segoe UI", 8, FontStyle.Italic);
 
         public ScriptViewer()
         {
             InitializeComponent();
+
             dataGridView1.ColumnHeadersVisible = false;
+            dataGridView1.RowHeadersVisible = true;
         }
+
         private void ScriptViewer_Load(object sender, EventArgs e)
         {
-            if (DesignMode) return;
+            if (DesignMode)
+            {
+                return;
+            }
         }
 
         internal List<string> ReadShows()
         {
             List<string> shows = new List<string>();
-            string documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            string showsPath = Path.Combine(documentsPath + @"\QLTG_Shows\");
+
+            string documentsPath =
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.MyDocuments);
+
+            string showsPath = Path.Combine(
+                documentsPath, "QLTG_Shows");
+
             if (!Directory.Exists(showsPath))
             {
                 Directory.CreateDirectory(showsPath);
             }
-            var showDirectories = Directory.GetDirectories(showsPath);
-            foreach (var showDir in showDirectories)
+
+            foreach (string showDir in Directory.GetDirectories(showsPath))
             {
-                string showName = Path.GetFileName(showDir);
-                shows.Add(showName);
+                shows.Add(Path.GetFileName(showDir));
             }
+
             return shows;
         }
 
         internal void ReadExcelFile(string ScriptPath, string Script)
         {
+            string documentsPath =
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.MyDocuments);
 
-            string documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            string FullFileName = Path.Combine(documentsPath + @"\QLTG_Shows\" + ScriptPath + @"\" + Script);
-
+            string fullFileName = Path.Combine(
+                documentsPath, "QLTG_Shows", ScriptPath, Script);
 
             dataGridView1.SuspendLayout();
-            {
-                dataGridView1.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
 
-                dataGridView1.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
-                dataGridView1.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
+            try
+            {
+                // Disable automatic sizing during loading.
+                dataGridView1.AutoSizeColumnsMode =
+                    DataGridViewAutoSizeColumnsMode.None;
+
+                dataGridView1.AutoSizeRowsMode =
+                    DataGridViewAutoSizeRowsMode.None;
+
+                dataGridView1.DefaultCellStyle.WrapMode =
+                    DataGridViewTriState.True;
+
+                dataGridView1.RowsDefaultCellStyle.Padding =
+                    new Padding(2, 4, 2, 4);
+
+                LoadExcelWithFormatting(fullFileName, dataGridView1);
+
+                dataGridView1.RowHeadersVisible = true;
+
+
+                // Configure the line number column.
+                if (dataGridView1.Columns.Count > 0)
                 {
-                    LoadExcelWithFormatting(FullFileName, dataGridView1);
+                    DataGridViewColumn col = dataGridView1.Columns[0];
+
+                    col.AutoSizeMode =
+                        DataGridViewAutoSizeColumnMode.None;
+
+                    col.Width = 45;
+
+                    col.DefaultCellStyle.Font = lineNumberFont;
+
+                    col.DefaultCellStyle.ForeColor = Color.Gray;
+
+                    col.DefaultCellStyle.Alignment =
+                        DataGridViewContentAlignment.MiddleRight;
                 }
 
-                dataGridView1.DefaultCellStyle.WrapMode =  DataGridViewTriState.True;
-                dataGridView1.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
-                dataGridView1.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-                dataGridView1.RowsDefaultCellStyle.Padding = new Padding(2, 4, 2, 4);
-            }
+                // Allow remaining columns to fill available space.
+                for (int c = 1; c < dataGridView1.Columns.Count; c++)
+                {
+                    dataGridView1.Columns[c].AutoSizeMode =
+                        DataGridViewAutoSizeColumnMode.Fill;
+                }
 
-            foreach (DataGridViewColumn col in dataGridView1.Columns)
+                // Automatically size only displayed rows.
+                dataGridView1.AutoSizeRowsMode =
+                    DataGridViewAutoSizeRowsMode.DisplayedCells;
+
+                foreach (DataGridViewColumn col in dataGridView1.Columns)
+                {
+                    col.SortMode =
+                        DataGridViewColumnSortMode.NotSortable;
+                }
+            }
+            finally
             {
-                col.SortMode = DataGridViewColumnSortMode.NotSortable;
+                dataGridView1.ResumeLayout();
             }
-
-            dataGridView1.ResumeLayout();
-
         }
-        public void LoadExcelWithFormatting(string path, DataGridView grid)
+
+        public void LoadExcelWithFormatting(
+            string path, DataGridView grid)
         {
-            var wb = new XLWorkbook(path);
-            var ws = wb.Worksheet(1);
-
-            grid.SuspendLayout();
+            using (var wb = new XLWorkbook(path))
             {
-                grid.Rows.Clear();
-                grid.Columns.Clear();
+                var ws = wb.Worksheet(1);
 
-                var firstRow = ws.FirstRowUsed();
-                int colCount = ws.LastColumnUsed().ColumnNumber();
-                // Create columns
-                for (int c = 1; c <= colCount; c++)
+                grid.SuspendLayout();
+
+                try
                 {
-                    grid.Columns.Add("col" + c, firstRow.Cell(c).GetString());
-                }
+                    grid.Rows.Clear();
+                    grid.Columns.Clear();
 
-                // Add rows with formatting
-                foreach (var row in ws.RowsUsed().Skip(1))
-                {
-                    int rowIndex = grid.Rows.Add();
+                    var firstRow = ws.FirstRowUsed();
+                    var lastColumn = ws.LastColumnUsed();
 
+                    if (firstRow == null || lastColumn == null)
+                    {
+                        return;
+                    }
+
+                    int colCount = lastColumn.ColumnNumber();
+
+                    // Create line number column.
+                    grid.Columns.Add("LineNumber", "#");
+
+                    // Create Excel columns.
                     for (int c = 1; c <= colCount; c++)
                     {
-                        var cell = row.Cell(c);
-                        var gridCell = grid.Rows[rowIndex].Cells[c - 1];
+                        grid.Columns.Add(
+                            "col" + c,
+                            firstRow.Cell(c).GetString());
+                    }
 
-                        // ✅ Value
-                        gridCell.Value = cell.GetValue<string>();
+                    // Read Excel rows.
+                    foreach (var row in ws.RowsUsed().Skip(1))
+                    {
+                        int rowIndex = grid.Rows.Add();
 
-                        // ✅ Background color
-                        var fill = cell.Style.Fill.BackgroundColor;
-                        if (fill != null && fill.ColorType == XLColorType.Color)
+                        // Actual Excel worksheet row number.
+                        grid.Rows[rowIndex].Cells[0].Value =
+                            row.RowNumber().ToString();
+
+                        for (int c = 1; c <= colCount; c++)
                         {
-                            gridCell.Style.BackColor = Color.FromArgb(
-                                fill.Color.R, fill.Color.G, fill.Color.B);
-                        }
+                            var cell = row.Cell(c);
+                            var gridCell =
+                                grid.Rows[rowIndex].Cells[c];
 
-                        // ✅ Font
-                        var font = cell.Style.Font;
-                        gridCell.Style.Font = new Font(
-                            grid.Font.FontFamily,
-                            (float)font.FontSize,
-                            (font.Bold ? FontStyle.Bold : FontStyle.Regular) |
-                            (font.Italic ? FontStyle.Italic : 0));
+                            // Cell value.
+                            gridCell.Value = cell.GetString();
 
-                        // ✅ Font color
-                        var fontColor = font.FontColor;
-                        if (fontColor.ColorType == XLColorType.Color)
-                        {
-                            gridCell.Style.ForeColor = Color.FromArgb(
-                                fontColor.Color.R,
-                                fontColor.Color.G,
-                                fontColor.Color.B);
+                            // Background colour.
+                            var fill =
+                                cell.Style.Fill.BackgroundColor;
+
+                            if (fill != null &&
+                                fill.ColorType == XLColorType.Color)
+                            {
+                                gridCell.Style.BackColor =
+                                    Color.FromArgb(
+                                        fill.Color.R,
+                                        fill.Color.G,
+                                        fill.Color.B);
+                            }
+
+                            // Excel font formatting.
+                            var font = cell.Style.Font;
+
+                            FontStyle style = FontStyle.Regular;
+
+                            if (font.Bold)
+                            {
+                                style |= FontStyle.Bold;
+                            }
+
+                            if (font.Italic)
+                            {
+                                style |= FontStyle.Italic;
+                            }
+
+                            string key =
+                                $"{font.FontSize}_{(int)style}";
+
+                            if (!fontCache.TryGetValue(
+                                key, out Font cachedFont))
+                            {
+                                cachedFont = new Font(
+                                    grid.Font.FontFamily,
+                                    (float)font.FontSize,
+                                    style);
+
+                                fontCache.Add(key, cachedFont);
+                            }
+
+                            gridCell.Style.Font = cachedFont;
+
+                            // Excel font colour.
+                            var fontColor = font.FontColor;
+
+                            if (fontColor.ColorType == XLColorType.Color)
+                            {
+                                gridCell.Style.ForeColor =
+                                    Color.FromArgb(
+                                        fontColor.Color.R,
+                                        fontColor.Color.G,
+                                        fontColor.Color.B);
+                            }
                         }
                     }
                 }
+                finally
+                {
+                    grid.ResumeLayout();
+                }
             }
-            grid.ResumeLayout();
-
         }
+
     }
 }
